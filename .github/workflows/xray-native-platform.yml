@@ -1,0 +1,56 @@
+name: Xray native platform smoke
+on:
+  push:
+    paths:
+      - '.github/workflows/xray-native-platform.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-native:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify native Windows binary
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip'
+          $expected = '1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d'
+          Invoke-WebRequest -Uri $url -OutFile release.zip
+          if ((Get-FileHash release.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Archive SHA-256 mismatch' }
+          Expand-Archive -Path release.zip -DestinationPath release
+          $version = & .\release\xray.exe version
+          if ($LASTEXITCODE -ne 0 -or ($version -join ' ') -notmatch 'Xray 26\.11\.9') { throw 'Unexpected version' }
+          $version
+          Write-Host 'WINDOWS VERSION PASS'
+          '{"log":{"loglevel":"warning"},"inbounds":[],"outbounds":[{"protocol":"freedom","tag":"direct"}]}' | Set-Content -Encoding utf8 config.json
+          & .\release\xray.exe run -test -config config.json
+          if ($LASTEXITCODE -ne 0) { throw 'Valid configuration rejected' }
+          '{"outbounds":[{"protocol":"invalid_test_protocol"}]}' | Set-Content -Encoding utf8 invalid.json
+          & .\release\xray.exe run -test -config invalid.json
+          if ($LASTEXITCODE -eq 0) { throw 'Invalid configuration accepted' }
+          Write-Host 'WINDOWS CONFIG VALIDATION PASS'
+  android-elf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check Android ARM64 ELF header
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 120 -o android.zip 'https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-android-arm64-v8a.zip'
+          printf '%s  %s\n' 'edcefc25b9b3195b11e18624c8269a969d6aabc39c6298a9a5ab29de15d46f3b' android.zip | sha256sum --check
+          unzip -p android.zip xray > xray-android
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          with Path('xray-android').open('rb') as binary:
+              header = binary.read(64)
+          assert len(header) == 64
+          assert header[:4] == b'\x7fELF'
+          assert header[4] == 2, 'expected ELF64'
+          assert header[5] == 1, 'expected little-endian'
+          assert struct.unpack_from('<H', header, 18)[0] == 183, 'expected AArch64'
+          print('ANDROID ARM64 ELF PASS (not an Android runtime test)')
+          PY
