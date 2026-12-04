@@ -1,0 +1,43 @@
+name: Official Android library integrity
+on:
+  push:
+    paths:
+      - '.github/workflows/libxray-android.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  aar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify published Android library
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 180 -o libxray-android.zip 'https://github.com/XTLS/libXray/releases/download/v26.11.9/libxray-android.zip'
+          printf '%s  %s\n' '1b1aa12124a7112af983a6cea74c77f27aadc6b650acf3c5a57019619ba9fa48' libxray-android.zip | sha256sum --check
+          python3 - <<'PY'
+          import io, struct, zipfile
+          with zipfile.ZipFile("libxray-android.zip") as outer:
+              assert outer.testzip() is None
+              aars = [p for p in outer.namelist() if p.endswith(".aar")]
+              assert len(aars) == 1, "expected exactly one AAR"
+              with zipfile.ZipFile(io.BytesIO(outer.read(aars[0]))) as aar:
+                  assert aar.testzip() is None
+                  entries = aar.namelist()
+                  assert "AndroidManifest.xml" in entries
+                  assert "classes.jar" in entries
+                  with zipfile.ZipFile(io.BytesIO(aar.read("classes.jar"))) as classes:
+                      assert any(p.endswith(".class") for p in classes.namelist())
+                  libraries = [p for p in entries if p.startswith("jni/arm64-v8a/") and p.endswith(".so")]
+                  assert libraries, "missing ARM64 native library"
+                  for path in libraries:
+                      with aar.open(path) as native:
+                          header = native.read(64)
+                      assert header[:4] == b"\x7fELF" and header[4:6] == b"\x02\x01"
+                      assert struct.unpack_from("<H", header, 18)[0] == 183
+                  print("AAR INTEGRITY PASS")
+                  print("JAVA BINDINGS PRESENT")
+                  print("ANDROID ARM64 LIBRARIES PASS")
+          PY
