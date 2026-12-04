@@ -1,0 +1,19 @@
+name: Runner smoke test
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify runner starts
+        run: |
+          echo 'RUNNER START PASS'
+          uname -s
+          python3 --version
+      - name: Python smoke test
+        run: |
+          python3 -c 'import hashlib; assert hashlib.sha256(b"abc").hexdigest() == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"; print("PYTHON SMOKE PASS")'
