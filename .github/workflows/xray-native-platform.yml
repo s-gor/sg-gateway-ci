@@ -31,6 +31,7 @@ jobs:
           & .\release\xray.exe run -test -config invalid.json
           if ($LASTEXITCODE -eq 0) { throw 'Invalid configuration accepted' }
           Write-Host 'WINDOWS CONFIG VALIDATION PASS'
+          exit 0
   android-elf:
     runs-on: ubuntu-latest
     timeout-minutes: 5
