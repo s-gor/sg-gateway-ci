@@ -1,0 +1,43 @@
+name: Upstream Linux source build
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/upstream-awg-build.yml'
+permissions:
+  contents: read
+jobs:
+  upstream:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+          cache: false
+      - name: Fetch and verify exact upstream archives
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 -o go.tar.gz https://github.com/amnezia-vpn/amneziawg-go/archive/refs/tags/v3.1.20261116.tar.gz
+          curl --fail --location --retry 2 -o tools.tar.gz https://github.com/amnezia-vpn/amneziawg-tools/archive/refs/tags/v3.1.20260812.tar.gz
+          printf '%s\n' '5390f79949b9972669d006de95778ea9883fc16f7712a8b9ebfe63f96b52cf57  go.tar.gz' 'dbd8ce0748d835d18f30bb76720246b7bfc80bd09cd17c379b1c59f683a18493  tools.tar.gz' | sha256sum -c -
+          tar -xzf go.tar.gz
+          tar -xzf tools.tar.gz
+      - name: Verify upstream source compilation
+        run: |
+          set -euo pipefail
+          cd amneziawg-go-3.1.20261116
+          go mod download
+          go mod verify
+          go test -timeout 120s ./...
+          go build -trimpath -o upstream-build .
+          ./upstream-build --version
+          cd ../amneziawg-tools-3.1.20260812/src
+          make PLATFORM=linux -j2
+          ./wg --version
+      - name: Record compiler and executable fingerprints
+        run: |
+          go version
+          cc --version
+          file amneziawg-go-3.1.20261116/upstream-build amneziawg-tools-3.1.20260812/src/wg
+          sha256sum amneziawg-go-3.1.20261116/upstream-build amneziawg-tools-3.1.20260812/src/wg
